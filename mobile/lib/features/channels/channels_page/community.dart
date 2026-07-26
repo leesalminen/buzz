@@ -137,7 +137,11 @@ class _CommunitySwitcherTile extends StatelessWidget {
     final host = Uri.tryParse(community.relayUrl)?.host ?? community.relayUrl;
 
     return ListTile(
-      leading: _StatusDot(isActive: isActive, sessionStatus: sessionStatus),
+      leading: _CommunitySwitcherAvatar(
+        community: community,
+        isActive: isActive,
+        sessionStatus: sessionStatus,
+      ),
       title: Text(
         community.name,
         style: context.textTheme.bodyLarge?.copyWith(
@@ -174,37 +178,83 @@ class _CommunitySwitcherTile extends StatelessWidget {
   }
 }
 
-class _StatusDot extends StatelessWidget {
+/// Switcher-row avatar: the community's icon (or letter, as fallback) with a
+/// small connection-status dot badged into its bottom-right corner.
+///
+/// The switcher is the one place all of a user's communities are listed side
+/// by side, so it shows the per-community icon like desktop's rail does —
+/// but each row previously carried connection status via a plain dot
+/// (now folded into this widget), and that signal must not be lost.
+/// [MaskedAvatarBadge] (the same notch treatment `ProfileAvatar` uses
+/// for presence) combines both: the icon/letter fills the avatar, the status
+/// dot sits in a notch cut out of it rather than overlapping.
+class _CommunitySwitcherAvatar extends ConsumerWidget {
+  final Community community;
   final bool isActive;
   final SessionStatus? sessionStatus;
 
-  const _StatusDot({required this.isActive, required this.sessionStatus});
+  static const _size = 32.0;
+
+  /// Desktop's presence dot: a visible `h-2 w-2` dot inside a `h-3.5 w-3.5`
+  /// notch, leaving a ring of background between dot and avatar.
+  static const _dotRatio = 8 / 14;
+
+  const _CommunitySwitcherAvatar({
+    required this.community,
+    required this.isActive,
+    required this.sessionStatus,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    if (!isActive) {
-      return Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: context.colors.outline.withValues(alpha: 0.3),
-        ),
-      );
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
+    final icon = ref.watch(resolvedCommunityIconProvider(community.relayUrl));
 
-    final color = switch (sessionStatus) {
+    final trimmedName = community.name.trim();
+    final initial = trimmedName.isNotEmpty
+        ? trimmedName.substring(0, 1).toUpperCase()
+        : '?';
+
+    return MaskedAvatarBadge(
+      size: _size,
+      geometry: AvatarBadgeMaskGeometry.presenceDot,
+      avatar: ClipOval(
+        child: ColoredBox(
+          color: context.colors.primaryContainer,
+          child: AvatarImageContent(
+            imageUrl: icon,
+            fallback: Text(
+              initial,
+              style: context.textTheme.labelMedium?.copyWith(
+                color: context.colors.onPrimaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ),
+      badge: Center(
+        child: FractionallySizedBox(
+          widthFactor: _dotRatio,
+          heightFactor: _dotRatio,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: _statusColor(context),
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _statusColor(BuildContext context) {
+    if (!isActive) return context.colors.outline.withValues(alpha: 0.3);
+    return switch (sessionStatus) {
       SessionStatus.connected => context.appColors.success,
       SessionStatus.connecting ||
       SessionStatus.reconnecting => context.appColors.warning,
       _ => context.colors.outline,
     };
-
-    return Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-    );
   }
 }
 
@@ -255,6 +305,7 @@ class _CommunityIndicator extends ConsumerWidget {
     final activeAsync = ref.watch(activeCommunityProvider);
 
     final name = activeAsync.value?.name;
+    final relayUrl = activeAsync.value?.relayUrl;
 
     return GestureDetector(
       onTap: onTap,
@@ -262,7 +313,7 @@ class _CommunityIndicator extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _CommunityAvatar(name: name),
+          CommunityAvatar(name: name, relayUrl: relayUrl),
           const SizedBox(width: Grid.xxs),
           if (name != null)
             Flexible(
@@ -285,32 +336,6 @@ class _CommunityIndicator extends ConsumerWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _CommunityAvatar extends StatelessWidget {
-  final String? name;
-
-  const _CommunityAvatar({required this.name});
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmedName = name?.trim();
-    final initial = trimmedName != null && trimmedName.isNotEmpty
-        ? trimmedName.substring(0, 1).toUpperCase()
-        : '?';
-
-    return CircleAvatar(
-      radius: 16,
-      backgroundColor: context.colors.primaryContainer,
-      child: Text(
-        initial,
-        style: context.textTheme.labelMedium?.copyWith(
-          color: context.colors.onPrimaryContainer,
-          fontWeight: FontWeight.w600,
-        ),
       ),
     );
   }
